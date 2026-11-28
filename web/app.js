@@ -927,6 +927,89 @@ $("view-grid-btn").addEventListener("click", function () {
   renderTokens();
 });
 
+var IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+
+// Show a small preview of the picked file right away. The preview
+// is a local data URL, it is not sent anywhere.
+function showImagePreview(file) {
+  var reader = new FileReader();
+  reader.onload = function () {
+    var img = $("launch-image-preview");
+    img.src = reader.result;
+    img.hidden = false;
+  };
+  reader.readAsDataURL(file);
+}
+
+// Catbox answers the file URL as plain text.
+async function uploadToCatbox(file) {
+  var form = new FormData();
+  form.append("reqtype", "fileupload");
+  form.append("fileToUpload", file);
+  var res = await fetch("https://catbox.moe/user/api.php", { method: "POST", body: form });
+  if (!res.ok) throw new Error("catbox answered " + res.status);
+  var url = (await res.text()).trim();
+  if (url.indexOf("http") !== 0) throw new Error("catbox gave an unexpected answer");
+  return url;
+}
+
+// Tmpfiles answers JSON with the file URL under data.url.
+async function uploadToTmpfiles(file) {
+  var form = new FormData();
+  form.append("file", file);
+  var res = await fetch("https://tmpfiles.org/api/v1/upload", { method: "POST", body: form });
+  if (!res.ok) throw new Error("tmpfiles answered " + res.status);
+  var data = await res.json();
+  if (!data || !data.data || !data.data.url) throw new Error("tmpfiles gave an unexpected answer");
+  return data.data.url;
+}
+
+// Upload the picked image and put the hosted URL into the Image URL
+// field, exactly as if the user had pasted it by hand. Catbox first.
+// 0x0.st was the planned fallback, but it answers 503 with uploads
+// disabled, so tmpfiles is the fallback instead. Tmpfiles only keeps
+// a file about an hour, so the status says so when the fallback is
+// the one that worked. Either failure leaves the manual URL field
+// usable, and launching without an image still works.
+async function uploadImage(file) {
+  if (!file.type || file.type.indexOf("image/") !== 0) {
+    setStatus("That file is not an image. Pick an image file, or paste an image URL instead.");
+    return;
+  }
+  if (file.size > IMAGE_MAX_BYTES) {
+    setStatus("That image is over 10 MB. Pick a smaller one, or paste an image URL instead.");
+    return;
+  }
+  showImagePreview(file);
+  var submitBtn = document.querySelector("#launch-form button[type=submit]");
+  setStatus("Uploading image...");
+  $("launch-image-status").textContent = "Uploading...";
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+    var url = await uploadToCatbox(file);
+    $("launch-image").value = url;
+    $("launch-image-status").textContent = "Uploaded.";
+    setStatus("Image uploaded.");
+  } catch (err) {
+    try {
+      var fallbackUrl = await uploadToTmpfiles(file);
+      $("launch-image").value = fallbackUrl;
+      $("launch-image-status").textContent = "Uploaded, link lasts about an hour.";
+      setStatus("Image uploaded, but the fallback host only keeps it about an hour. Paste a permanent image URL instead if you can.");
+    } catch (err2) {
+      $("launch-image-status").textContent = "Upload failed.";
+      setStatus("Image upload failed. Paste an image URL instead, or try again.");
+    }
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+$("launch-image-file").addEventListener("change", function () {
+  var file = this.files && this.files[0];
+  if (file) uploadImage(file);
+});
+
 $("launch-form").addEventListener("submit", function (event) {
   event.preventDefault();
   var name = $("launch-name").value.trim();
