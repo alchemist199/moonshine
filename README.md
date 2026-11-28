@@ -79,9 +79,9 @@ Testnet is Onyx, chain id `onyx-1`. Get test GNOT at faucet.gno.land.
 Install the Adena wallet, then deploy from the realm directory:
 
 ```sh
-gnokey maketx addpkg -pkgpath "gno.land/r/<your-g1-address>/moonshine" \
+gnokey maketx addpkg -pkgpath "gno.land/r/g1xqkskhu47t8u8kwmsmqym9epnrhcj9d202rzma/moonshine" \
   -pkgdir . -gas-fee 5000ugnot -gas-wanted 5000000 \
-  -chainid onyx-1 -remote https://rpc.latest.testnets.gno.land:443 <keyname>
+  -chainid onyx-1 -remote https://rpc.latest.testnets.gno.land:443 moonshine
 ```
 
 After deploy, set the realm path in `web/app.js` (one constant at the
