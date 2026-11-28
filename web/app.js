@@ -27,8 +27,10 @@ How it works, read this first:
    the curve, not past trades. The small sparkline on each row is
    the same curve sampled from zero to the current sold amount.
 6. Live market prices (BTC, ETH, SOL, GNOT) come from the free
-   CoinGecko API, fetched in the visitor browser, no key. If
-   CoinGecko cannot be reached, the strip says so and the rest of
+   CoinGecko API, fetched in the visitor browser, no key. Each
+   market card shows real 24h candles from the CoinGecko OHLC
+   endpoint, falling back to a line sparkline when that call fails.
+   If CoinGecko cannot be reached, the strip says so and the rest of
    the page keeps working. Nothing is invented: no 24h change,
    volume, or age is shown for Moonshine tokens, because that data
    does not exist.
@@ -581,6 +583,41 @@ function sparkSvg(values, width, height, stroke, wash) {
     '<polyline points="' + points.join(" ") + '" fill="none" stroke="' + stroke + '" stroke-width="1.8" /></svg>';
 }
 
+// One small candlestick chart from CoinGecko OHLC rows. Each row is
+// [time, open, high, low, close]. A candle is green when it closed
+// up, red when it closed down. Plain SVG, no library.
+function candleSvg(ohlc, width, height) {
+  if (!ohlc || ohlc.length < 2) return "";
+  var lo = Infinity;
+  var hi = -Infinity;
+  for (var i = 0; i < ohlc.length; i += 1) {
+    if (ohlc[i][3] < lo) lo = ohlc[i][3];
+    if (ohlc[i][2] > hi) hi = ohlc[i][2];
+  }
+  if (!(hi > lo)) hi = lo + 1;
+  function y(price) {
+    return height - 2 - ((price - lo) / (hi - lo)) * (height - 4);
+  }
+  var slot = width / ohlc.length;
+  var bodyW = Math.max(1.5, slot * 0.6);
+  var parts = [];
+  for (var j = 0; j < ohlc.length; j += 1) {
+    var c = ohlc[j];
+    var open = c[1];
+    var high = c[2];
+    var low = c[3];
+    var close = c[4];
+    var color = close >= open ? "#00994d" : "#e5484d";
+    var cx = ((j + 0.5) * slot).toFixed(1);
+    var top = Math.min(y(open), y(close));
+    var bottom = Math.max(y(open), y(close));
+    if (bottom - top < 1) bottom = top + 1;
+    parts.push('<line x1="' + cx + '" y1="' + y(high).toFixed(1) + '" x2="' + cx + '" y2="' + y(low).toFixed(1) + '" stroke="' + color + '" stroke-width="1" />');
+    parts.push('<rect x="' + (Number(cx) - bodyW / 2).toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + bodyW.toFixed(1) + '" height="' + (bottom - top).toFixed(1) + '" fill="' + color + '" />');
+  }
+  return '<svg viewBox="0 0 ' + width + ' ' + height + '" xmlns="http://www.w3.org/2000/svg">' + parts.join("") + "</svg>";
+}
+
 // Sparkline for a token: its own bonding curve sampled from zero to
 // where it sits now. The curve only rises, so the line is black on
 // a pale yellow wash.
@@ -646,8 +683,27 @@ function curveChart(token) {
 }
 
 // Live market prices from CoinGecko. One call for prices and 24h
-// change, one market chart call per coin for its 24h sparkline.
-// Any single failure only drops that piece, never the page.
+// change, one OHLC call per coin for its 24h candles. A coin whose
+// OHLC call fails falls back to the old line sparkline from the
+// price history. Any single failure only drops that piece, never
+// the page.
+async function lineSpark(coinId, change) {
+  try {
+    var r = await fetch(COINGECKO + "/coins/" + coinId + "/market_chart?vs_currency=usd&days=1");
+    if (!r.ok) return "";
+    var data = await r.json();
+    if (!data.prices) return "";
+    var vals = data.prices.map(function (p) { return p[1]; });
+    var step = Math.max(1, Math.floor(vals.length / 48));
+    var sampled = [];
+    for (var k = 0; k < vals.length; k += step) sampled.push(vals[k]);
+    var color = change >= 0 ? "#00994d" : "#e5484d";
+    return sparkSvg(sampled, 220, 44, color, "rgba(0, 0, 0, 0)");
+  } catch (err) {
+    return "";
+  }
+}
+
 async function loadMarkets() {
   var strip = $("market-strip");
   try {
@@ -656,9 +712,9 @@ async function loadMarkets() {
     var coins = await res.json();
     var byId = {};
     for (var i = 0; i < coins.length; i += 1) byId[coins[i].id] = coins[i];
-    var charts = await Promise.allSettled(MARKET_COINS.map(function (c) {
-      return fetch(COINGECKO + "/coins/" + c.id + "/market_chart?vs_currency=usd&days=1").then(function (r) {
-        if (!r.ok) throw new Error("chart failed");
+    var candles = await Promise.allSettled(MARKET_COINS.map(function (c) {
+      return fetch(COINGECKO + "/coins/" + c.id + "/ohlc?vs_currency=usd&days=1").then(function (r) {
+        if (!r.ok) throw new Error("ohlc failed");
         return r.json();
       });
     }));
@@ -669,15 +725,11 @@ async function loadMarkets() {
       if (!data) continue;
       var change = data.price_change_percentage_24h;
       var spark = "";
-      var chart = charts[j];
-      if (chart.status === "fulfilled" && chart.value.prices) {
-        var vals = chart.value.prices.map(function (p) { return p[1]; });
-        var step = Math.max(1, Math.floor(vals.length / 48));
-        var sampled = [];
-        for (var k = 0; k < vals.length; k += step) sampled.push(vals[k]);
-        var color = change >= 0 ? "#00994d" : "#e5484d";
-        spark = sparkSvg(sampled, 220, 44, color, "rgba(0, 0, 0, 0)");
+      var ohlc = candles[j];
+      if (ohlc.status === "fulfilled" && ohlc.value && ohlc.value.length >= 2) {
+        spark = candleSvg(ohlc.value, 220, 44);
       }
+      if (!spark) spark = await lineSpark(coin.id, change);
       html += '<div class="market-card">' +
         '<div class="market-top"><span class="market-name">' + esc(coin.name) + '</span><span class="market-sym">' + esc(coin.symbol) + '</span></div>' +
         '<div class="market-price">' + esc(fmtUsd(data.current_price)) + '</div>' +
