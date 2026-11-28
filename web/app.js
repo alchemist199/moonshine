@@ -1,29 +1,28 @@
 /*
 Moonshine frontend. Plain static page, no framework.
 Status, read this first:
-1. The realm is not deployed yet. If the deploy path changes, edit
-   REALM_PATH below. It is the only place the path lives.
+1. The realm is live on Onyx at REALM_PATH below. It is the only
+   place the path lives.
 2. Reads use the public RPC qeval_json endpoint. The transport was
    checked live against the Onyx testnet on 2026-11-28: a BalanceOf
-   call on the wugnot realm returned 1024, and a call to the
-   moonshine path correctly answered package not found, since the
-   realm is not deployed yet. ListTokens, GetToken and Price against
-   moonshine itself still need a check after deploy.
+   call on the wugnot realm returned 1024, and ListTokens plus Render
+   against the deployed realm answer live, ListTokens empty, Render
+   shows no tokens yet.
 3. Writes are a placeholder on purpose. Two web searches found no
    Adena DoContract reference to verify the call shape against, so
    sendTx logs the intended call and tells the user nothing was sent.
    Do not treat Buy, Sell, Create, Approve or Graduate as working
    until the DoContract shape is confirmed in a browser with Adena
    installed.
-4. Approve also needs FACTORY_ADDRESS, the deployed realm address,
-   which is only known after deploy.
+4. Approve uses FACTORY_ADDRESS below, the deployed realm address,
+   derived from the realm path.
 */
 
-var REALM_PATH = "gno.land/r/moonshine/launcher";
+var REALM_PATH = "gno.land/r/g1xqkskhu47t8u8kwmsmqym9epnrhcj9d202rzma/launcher";
 var WUGNOT_PATH = "gno.land/r/gnoland/wugnot";
 var CHAIN_ID = "onyx-1";
 var RPC_URL = "https://rpc.latest.testnets.gno.land:443";
-var FACTORY_ADDRESS = "";
+var FACTORY_ADDRESS = "g1xujmne88yktwl0uy5j4ur00jnlzzg3w3ax94x6";
 var GRADUATION_AT = 85000;
 var PRICE_SCALE = 1000000000;
 var TOKEN_DECIMALS = 6;
