@@ -206,6 +206,9 @@ async function gnoCurve(tokenId) {
 
 // Every write goes through this one function: one /vm.m_call message
 // to Adena, which prompts the user to sign and broadcasts it.
+// Args go in as plain strings, no quotes. Quoting them makes the realm
+// look for an id with quote marks in it, which does not exist.
+// (Reads are different: qeval expressions need quoted strings.)
 async function sendTx(pkgPath, funcName, args, send, label) {
   if (!accountAddress) {
     setStatus("Connect your wallet first, then try again.");
@@ -335,7 +338,7 @@ function tradeRow(token) {
       setStatus("This token graduated, buys are closed.");
       return;
     }
-    sendTx(REALM_PATH, "Buy", [quoted(token.id), String(amount)], "", "Buy");
+    sendTx(REALM_PATH, "Buy", [token.id, String(amount)], "", "Buy");
   });
 
   wrap.querySelector(".sell-btn").addEventListener("click", function () {
@@ -349,7 +352,7 @@ function tradeRow(token) {
       return;
     }
     var baseUnits = Math.round(whole * TOKEN_UNIT);
-    sendTx(REALM_PATH, "Sell", [quoted(token.id), String(baseUnits)], "", "Sell");
+    sendTx(REALM_PATH, "Sell", [token.id, String(baseUnits)], "", "Sell");
   });
 
   var gradBtn = wrap.querySelector(".graduate-btn");
@@ -359,7 +362,7 @@ function tradeRow(token) {
         setStatus("The curve is not full yet, graduation needs " + fmtInt(GRADUATION_AT) + " WUGNOT collected.");
         return;
       }
-      sendTx(REALM_PATH, "Graduate", [quoted(token.id)], "", "Graduate");
+      sendTx(REALM_PATH, "Graduate", [token.id], "", "Graduate");
     });
   }
   return wrap;
@@ -443,7 +446,7 @@ $("launch-form").addEventListener("submit", function (event) {
     return;
   }
   sendTx(REALM_PATH, "Create",
-    [quoted(name), quoted(symbol), quoted(description), quoted(image)],
+    [name, symbol, description, image],
     "", "Launch");
 });
 
