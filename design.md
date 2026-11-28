@@ -12,7 +12,7 @@ and once the curve fills the token graduates to a GnoSwap pool.
 
 One factory realm holds every token. Gno has no verified way for a realm to
 deploy a new realm at runtime, and the GRC20 standard explicitly supports one
-realm creating many tokens, so that is the shape. See research.md.
+realm creating many tokens, so that is the shape.
 
 ## How the curve works
 
@@ -83,11 +83,3 @@ graduate to escrow.
   http://localhost:8888.
 - Testnet: Onyx, chain id onyx-1. Faucet at faucet.gno.land. Deploy is
   a normal `gnokey maketx addpkg`. See README.md.
-
-## Files
-
-- realm/ : the factory realm, gnomod.toml, moonshine.gno, curve.gno,
-  moonshine_test.gno
-- web/ : static frontend, talks to the realm through Adena and gnoweb
-- research.md : what was verified and what was not
-- README.md : how to use it, test it, deploy it

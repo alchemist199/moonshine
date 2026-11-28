@@ -36,8 +36,7 @@ as plain token calls, which is what makes it testable.
   against the wugnot realm.
 - `web/` is a plain static frontend. Open `index.html`, connect Adena,
   launch and trade.
-- `research.md` is what was verified from official sources, and what was
-  not. `design.md` is the design the code follows.
+- `design.md` is the design the code follows.
 
 ## Run the tests
 
