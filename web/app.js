@@ -1,21 +1,24 @@
 /*
 Moonshine frontend. Plain static page, no framework.
-Status, read this first:
-1. The realm is live on Onyx at REALM_PATH below. It is the only
-   place the path lives.
-2. Reads use the public RPC qeval_json endpoint. The transport was
-   checked live against the Onyx testnet on 2026-11-28: a BalanceOf
-   call on the wugnot realm returned 1024, and ListTokens plus Render
-   against the deployed realm answer live, ListTokens empty, Render
-   shows no tokens yet.
-3. Writes are a placeholder on purpose. Two web searches found no
-   Adena DoContract reference to verify the call shape against, so
-   sendTx logs the intended call and tells the user nothing was sent.
-   Do not treat Buy, Sell, Create, Approve or Graduate as working
-   until the DoContract shape is confirmed in a browser with Adena
-   installed.
-4. Approve uses FACTORY_ADDRESS below, the deployed realm address,
-   derived from the realm path.
+How it works, read this first:
+1. Reads go to the public Onyx RPC. ListTokens and GetToken use the
+   qeval_json endpoint, which returns full values for strings, slices
+   and structs. Plain numbers like Price and a WUGNOT balance use the
+   qeval endpoint instead, which answers in plain text like
+   (37500000 int64), because qeval_json leaves the value out for
+   plain int64 results.
+2. Writes go through Adena with DoContract, the shape from the
+   official Adena docs (docs.adena.app, Sign and Send a Transaction):
+   adena.DoContract with one /vm.m_call message carrying caller,
+   send, pkg_path, func and args. Adena sets the gas itself. Wrap
+   sends GNOT with the call, so the send field carries the amount,
+   for example "1000000ugnot" for 1 GNOT. Everything else sends "".
+3. The realm is live on Onyx at REALM_PATH below. FACTORY_ADDRESS is
+   the realm address, derived from the realm path.
+4. GetToken returns the TokenInfo struct from moonshine.gno, fields
+   in order: ID, Name, Symbol, Description, Image, Creator, then
+   numbers. The numbers come from CurveState instead, because the
+   JSON endpoint drops int64 values.
 */
 
 var REALM_PATH = "gno.land/r/g1xqkskhu47t8u8kwmsmqym9epnrhcj9d202rzma/launcher";
@@ -27,8 +30,9 @@ var GRADUATION_AT = 85000;
 var PRICE_SCALE = 1000000000;
 var TOKEN_DECIMALS = 6;
 var TOKEN_UNIT = 1000000;
+var WRAP_MIN = 1000;
 
-var adenaFound = false;
+var accountAddress = "";
 
 function $(id) {
   return document.getElementById(id);
@@ -63,11 +67,6 @@ function fmtTokens(raw) {
   return trimZeros((Number(raw) / TOKEN_UNIT).toFixed(TOKEN_DECIMALS));
 }
 
-function pick(obj, upper, lower) {
-  if (obj[upper] !== undefined) return obj[upper];
-  return obj[lower];
-}
-
 function toHex(text) {
   var hex = "";
   for (var i = 0; i < text.length; i += 1) {
@@ -86,12 +85,10 @@ function decodeBase64(value) {
 }
 
 // One helper for every read call to the realm. It asks the public RPC
-// to evaluate one realm expression and returns the parsed JSON value.
-// The RPC answers result.response.ResponseBase, with Data holding a
-// base64 JSON object shaped like {"results":[{"T":{"value": ...}}]}.
-async function gnoCall(expr) {
+// to evaluate one realm expression and returns the raw text answer.
+async function rpcQuery(path, expr) {
   var url = RPC_URL + "/abci_query?path=" +
-    encodeURIComponent('"vm/qeval_json"') + "&data=0x" + toHex(expr);
+    encodeURIComponent('"' + path + '"') + "&data=0x" + toHex(expr);
   var res = await fetch(url);
   if (!res.ok) {
     throw new Error("RPC answered " + res.status);
@@ -102,28 +99,11 @@ async function gnoCall(expr) {
   if (base.Error) {
     throw new Error(cleanRealmError(base.Log || "realm call failed"));
   }
-  var data = base.Data || base.data || response.value;
+  var data = base.Data || base.data;
   if (!data) {
     throw new Error("RPC gave no value");
   }
-  var decoded = JSON.parse(decodeBase64(data));
-  var results = decoded.results;
-  if (!results || results.length === 0 || !results[0].T) {
-    throw new Error("RPC gave no result");
-  }
-  var value = results[0].T.value;
-  if (value === undefined) value = results[0].T.Value;
-  if (typeof value === "string") {
-    var trimmed = value.trim();
-    if (trimmed.charAt(0) === "{" || trimmed.charAt(0) === "[") {
-      return JSON.parse(trimmed);
-    }
-    if (/^-?\d+$/.test(trimmed)) {
-      return Number(trimmed);
-    }
-    return value;
-  }
-  return value;
+  return decodeBase64(data);
 }
 
 // The RPC error log is a stack trace. Pull out the one human line,
@@ -133,7 +113,6 @@ function cleanRealmError(log) {
   for (var i = 0; i < lines.length; i += 1) {
     var line = lines[i].trim();
     if (!line) continue;
-    if (line.charAt(0) === "-" && line.charAt(1) === "-") continue;
     if (line.indexOf("Data:") === 0) continue;
     if (line.indexOf("Msg Traces:") === 0) continue;
     if (line.indexOf("Stack Trace:") === 0) continue;
@@ -148,25 +127,138 @@ function realmExpr(func, args) {
   return REALM_PATH + "." + func + "(" + args.join(", ") + ")";
 }
 
+function wugnotExpr(func, args) {
+  return WUGNOT_PATH + "." + func + "(" + args.join(", ") + ")";
+}
+
 function quoted(value) {
   return '"' + String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 }
 
-// Writes go through this one function. It is a placeholder, see the
-// note at the top of this file. It never sends a transaction.
-function sendTx(pkgPath, funcName, args, label) {
+// Pull a plain JS value out of one qeval_json result node. Strings,
+// slices and structs carry their value in V. Plain int64 nodes carry
+// no V, so numbers are read with gnoInt instead.
+function jsonValue(node) {
+  if (!node || !node.V) return undefined;
+  var v = node.V;
+  if (v["@type"] === "/gno.StringValue") return v.value;
+  if (v["@type"] === "/gno.SliceValue") {
+    var list = (v.Base && v.Base.List) || [];
+    var out = [];
+    for (var i = 0; i < list.length; i += 1) {
+      out.push(jsonValue(list[i]));
+    }
+    return out;
+  }
+  if (v["@type"] === "/gno.StructValue") {
+    var fields = v.Fields || [];
+    var vals = [];
+    for (var j = 0; j < fields.length; j += 1) {
+      vals.push(jsonValue(fields[j]));
+    }
+    return vals;
+  }
+  return v.value;
+}
+
+async function gnoJson(expr) {
+  var text = await rpcQuery("vm/qeval_json", expr);
+  var decoded = JSON.parse(text);
+  var results = decoded.results;
+  if (!results || results.length === 0) {
+    throw new Error("RPC gave no result");
+  }
+  return jsonValue(results[0]);
+}
+
+// Read one int64. The qeval endpoint answers in plain text like
+// (37500000 int64), one value per line.
+async function gnoInt(expr) {
+  var text = await rpcQuery("vm/qeval", expr);
+  var match = text.match(/^\((-?\d+) int64\)/);
+  if (!match) {
+    throw new Error("RPC gave an unexpected number: " + text);
+  }
+  return Number(match[1]);
+}
+
+// CurveState answers three lines: sold, reserve, graduated.
+async function gnoCurve(tokenId) {
+  var text = await rpcQuery("vm/qeval", realmExpr("CurveState", [quoted(tokenId)]));
+  var lines = text.split("\n");
+  var sold = null;
+  var reserve = null;
+  var graduated = false;
+  for (var i = 0; i < lines.length; i += 1) {
+    var num = lines[i].match(/^\((-?\d+) int64\)$/);
+    if (num) {
+      if (sold === null) sold = Number(num[1]);
+      else if (reserve === null) reserve = Number(num[1]);
+      continue;
+    }
+    if (lines[i] === "(true bool)") graduated = true;
+  }
+  if (sold === null || reserve === null) {
+    throw new Error("RPC gave an unexpected curve: " + text);
+  }
+  return { sold: sold, reserve: reserve, graduated: graduated };
+}
+
+// Every write goes through this one function: one /vm.m_call message
+// to Adena, which prompts the user to sign and broadcasts it.
+async function sendTx(pkgPath, funcName, args, send, label) {
+  if (!accountAddress) {
+    setStatus("Connect your wallet first, then try again.");
+    return false;
+  }
   if (!window.adena) {
     $("adena-install").hidden = false;
     setStatus("Adena is not installed, so nothing was sent. Install it, then try again.");
-    return;
+    return false;
   }
-  if (pkgPath === WUGNOT_PATH && !FACTORY_ADDRESS) {
-    setStatus("Approve needs the factory realm address, which is only known after deploy. Nothing was sent.");
-    return;
+  setStatus(label + ": waiting for your signature in Adena.");
+  var res = null;
+  try {
+    res = await window.adena.DoContract({
+      messages: [{
+        type: "/vm.m_call",
+        value: {
+          caller: accountAddress,
+          send: send || "",
+          pkg_path: pkgPath,
+          func: funcName,
+          args: args
+        }
+      }]
+    });
+  } catch (err) {
+    setStatus(label + " failed: " + err.message);
+    return false;
   }
-  var call = pkgPath + "." + funcName + "(" + args.join(", ") + ")";
-  console.log("Moonshine tx, not sent, placeholder:", call);
-  setStatus(label + " is ready but not wired yet. The Adena DoContract call shape is still unverified, so nothing was sent. Intended call: " + call + ".");
+  if (res && res.code === 0 && res.status === "success") {
+    var hash = res.data && res.data.hash ? res.data.hash : "";
+    setStatus(label + " sent. Tx hash " + hash + ". Give it a few seconds, then Refresh.");
+    setTimeout(function () {
+      loadTokens();
+      refreshWallet();
+    }, 3000);
+    return true;
+  }
+  var detail = res && res.message ? res.message : "Adena answered without success.";
+  setStatus(label + " did not send: " + detail);
+  return false;
+}
+
+async function refreshWallet() {
+  if (!accountAddress) return;
+  try {
+    var balance = await gnoInt(wugnotExpr("BalanceOf", [quoted(accountAddress)]));
+    var allowance = await gnoInt(wugnotExpr("Allowance", [quoted(accountAddress), quoted(FACTORY_ADDRESS)]));
+    $("wugnot-balance").textContent = "WUGNOT balance: " + fmtInt(balance) + ".";
+    $("wugnot-allowance").textContent = "Approved for the factory: " + fmtInt(allowance) + " WUGNOT.";
+  } catch (err) {
+    $("wugnot-balance").textContent = "Could not read your WUGNOT balance: " + err.message;
+  }
 }
 
 async function connectWallet() {
@@ -176,19 +268,35 @@ async function connectWallet() {
     setStatus("Adena is not installed. Use the link to install it, then reload this page.");
     return;
   }
-  adenaFound = true;
   $("adena-install").hidden = true;
-  $("wallet-status").textContent = "Adena found.";
   try {
-    await window.adena.AddChain({ chainId: CHAIN_ID });
-    setStatus("Adena found and the Onyx chain request was sent. Signing is still a placeholder, see the note at the top of app.js.");
+    await window.adena.AddEstablish("Moonshine");
   } catch (err) {
-    setStatus("Adena found, but adding the Onyx chain did not confirm. The chain object shape is unverified. Signing is still a placeholder.");
+    setStatus("Could not connect to Adena: " + err.message);
+    return;
   }
-  $("connect-btn").textContent = "Adena found";
+  try {
+    var res = await window.adena.GetAccount();
+    var data = (res && res.data) || {};
+    accountAddress = data.address || "";
+    if (!accountAddress) {
+      setStatus("Adena connected but gave no address.");
+      return;
+    }
+    $("wallet-status").textContent = "Connected: " + accountAddress;
+    $("connect-btn").textContent = "Wallet connected";
+    if (data.chainId && data.chainId !== CHAIN_ID) {
+      setStatus("Connected as " + accountAddress + ", but Adena is on " + data.chainId + ". Switch Adena to Onyx (onyx-1) before you sign anything.");
+    } else {
+      setStatus("Connected as " + accountAddress + ".");
+    }
+    refreshWallet();
+  } catch (err) {
+    setStatus("Connected, but reading the account failed: " + err.message);
+  }
 }
 
-function tradeRow(token, graduated) {
+function tradeRow(token) {
   var wrap = document.createElement("div");
   wrap.className = "trade";
   wrap.innerHTML =
@@ -202,7 +310,7 @@ function tradeRow(token, graduated) {
     '<label>Sell amount, whole tokens<input type="number" min="0.000001" step="any" inputmode="decimal" placeholder="100"></label>' +
     '<button type="button" class="sell-btn">Sell</button>' +
     '</div>' +
-    (graduated
+    (token.graduated
       ? ""
       : '<div class="row"><button type="button" class="graduate-btn secondary">Graduate</button></div>');
   var buyInput = wrap.querySelectorAll("input")[0];
@@ -214,7 +322,7 @@ function tradeRow(token, graduated) {
       setStatus("Type a buy amount first, that is the amount to approve.");
       return;
     }
-    sendTx(WUGNOT_PATH, "Approve", [FACTORY_ADDRESS, String(amount)], "Approve");
+    sendTx(WUGNOT_PATH, "Approve", [FACTORY_ADDRESS, String(amount)], "", "Approve");
   });
 
   wrap.querySelector(".buy-btn").addEventListener("click", function () {
@@ -223,11 +331,11 @@ function tradeRow(token, graduated) {
       setStatus("Type a whole WUGNOT amount to buy with.");
       return;
     }
-    if (graduated) {
+    if (token.graduated) {
       setStatus("This token graduated, buys are closed.");
       return;
     }
-    sendTx(REALM_PATH, "Buy", [quoted(token.id), String(amount)], "Buy");
+    sendTx(REALM_PATH, "Buy", [quoted(token.id), String(amount)], "", "Buy");
   });
 
   wrap.querySelector(".sell-btn").addEventListener("click", function () {
@@ -236,12 +344,12 @@ function tradeRow(token, graduated) {
       setStatus("Type how many whole tokens to sell.");
       return;
     }
-    if (graduated) {
+    if (token.graduated) {
       setStatus("This token graduated, sells are closed.");
       return;
     }
     var baseUnits = Math.round(whole * TOKEN_UNIT);
-    sendTx(REALM_PATH, "Sell", [quoted(token.id), String(baseUnits)], "Sell");
+    sendTx(REALM_PATH, "Sell", [quoted(token.id), String(baseUnits)], "", "Sell");
   });
 
   var gradBtn = wrap.querySelector(".graduate-btn");
@@ -251,7 +359,7 @@ function tradeRow(token, graduated) {
         setStatus("The curve is not full yet, graduation needs " + fmtInt(GRADUATION_AT) + " WUGNOT collected.");
         return;
       }
-      sendTx(REALM_PATH, "Graduate", [quoted(token.id)], "Graduate");
+      sendTx(REALM_PATH, "Graduate", [quoted(token.id)], "", "Graduate");
     });
   }
   return wrap;
@@ -278,7 +386,7 @@ function tokenCard(token, price) {
     "<p class=\"meta\">Graduation: " + esc(fmtInt(token.reserve)) + " of " +
     esc(fmtInt(GRADUATION_AT)) + " WUGNOT (" + progress.toFixed(1) + "%)</p>" +
     '<p class="meta">Creator: ' + esc(token.creator) + "</p>";
-  card.appendChild(tradeRow(token, token.graduated));
+  card.appendChild(tradeRow(token));
   return card;
 }
 
@@ -289,7 +397,7 @@ async function loadTokens() {
   count.textContent = "";
   setStatus("");
   try {
-    var ids = await gnoCall(realmExpr("ListTokens", []));
+    var ids = await gnoJson(realmExpr("ListTokens", []));
     if (!ids || ids.length === 0) {
       list.innerHTML = "<p>No tokens yet. Launch the first one.</p>";
       count.textContent = "0 tokens";
@@ -299,18 +407,19 @@ async function loadTokens() {
     count.textContent = ids.length + (ids.length === 1 ? " token" : " tokens");
     for (var i = 0; i < ids.length; i += 1) {
       var id = ids[i];
-      var info = await gnoCall(realmExpr("GetToken", [quoted(id)]));
-      var price = await gnoCall(realmExpr("Price", [quoted(id)]));
+      var fields = await gnoJson(realmExpr("GetToken", [quoted(id)]));
+      var curve = await gnoCurve(id);
+      var price = await gnoInt(realmExpr("Price", [quoted(id)]));
       var token = {
-        id: pick(info, "ID", "id"),
-        name: pick(info, "Name", "name"),
-        symbol: pick(info, "Symbol", "symbol"),
-        description: pick(info, "Description", "description"),
-        image: pick(info, "Image", "image"),
-        creator: pick(info, "Creator", "creator"),
-        sold: pick(info, "Sold", "sold"),
-        reserve: pick(info, "Reserve", "reserve"),
-        graduated: pick(info, "Graduated", "graduated")
+        id: fields[0],
+        name: fields[1],
+        symbol: fields[2],
+        description: fields[3],
+        image: fields[4],
+        creator: fields[5],
+        sold: curve.sold,
+        reserve: curve.reserve,
+        graduated: curve.graduated
       };
       list.appendChild(tokenCard(token, price));
     }
@@ -335,7 +444,26 @@ $("launch-form").addEventListener("submit", function (event) {
   }
   sendTx(REALM_PATH, "Create",
     [quoted(name), quoted(symbol), quoted(description), quoted(image)],
-    "Launch");
+    "", "Launch");
+});
+
+$("wrap-form").addEventListener("submit", function (event) {
+  event.preventDefault();
+  var amount = parseInt($("wrap-amount").value, 10);
+  if (!amount || amount < WRAP_MIN) {
+    setStatus("Wrap at least " + WRAP_MIN + " ugnot.");
+    return;
+  }
+  sendTx(WUGNOT_PATH, "Deposit", [], amount + "ugnot", "Wrap");
+});
+
+$("wrap-approve-btn").addEventListener("click", function () {
+  var amount = parseInt($("wrap-amount").value, 10);
+  if (!amount || amount <= 0) {
+    setStatus("Type an amount first, that is the amount to approve.");
+    return;
+  }
+  sendTx(WUGNOT_PATH, "Approve", [FACTORY_ADDRESS, String(amount)], "", "Approve");
 });
 
 if (!window.adena) {

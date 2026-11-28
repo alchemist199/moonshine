@@ -20,6 +20,21 @@
   </header>
 
   <section>
+    <h2>Wrap GNOT</h2>
+    <p>Buys use WUGNOT, wrapped GNOT. Wrap some first, then approve the factory to spend it.</p>
+    <p id="wugnot-balance">WUGNOT balance: connect your wallet to see it.</p>
+    <p id="wugnot-allowance"></p>
+    <form id="wrap-form">
+      <label>Amount to wrap, ugnot, min 1000
+        <input id="wrap-amount" type="number" min="1000" step="1" inputmode="numeric" placeholder="1000000">
+      </label>
+      <button type="submit">Wrap</button>
+      <button id="wrap-approve-btn" type="button" class="secondary">Approve factory</button>
+      <p class="hint">1 GNOT is 1000000 ugnot. Wrapping sends GNOT with the call, so Adena shows the send amount when you sign.</p>
+    </form>
+  </section>
+
+  <section>
     <h2>Launch a token</h2>
     <form id="launch-form">
       <label>Name
