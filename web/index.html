@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Moonshine, home brewed tokens on Gno.land</title>
 <link rel="stylesheet" href="style.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&display=swap">
 </head>
 <body>
 <nav class="side" aria-label="Main">
@@ -17,16 +20,19 @@
   <button class="side-btn active" id="side-launches" type="button" title="Launches" aria-label="Launches">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5c2.8 1.9 4.3 5.2 4.3 8.6l2.4 2.9-2.9.5c-.8 1.7-2.2 3.1-3.8 3.8-1.6-.7-3-2.1-3.8-3.8l-2.9-.5 2.4-2.9c0-3.4 1.5-6.7 4.3-8.6z"/><circle cx="12" cy="9.5" r="1.8"/><path d="M10.2 17.8c.4 1.3.9 2.3 1.8 3.7.9-1.4 1.4-2.4 1.8-3.7"/></svg>
   </button>
-  <span class="side-spacer"></span>
-  <button class="side-btn" id="connect-btn" type="button" title="Connect wallet" aria-label="Connect wallet">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="18" height="13" rx="2.5"/><path d="M3 10.5h18"/><path d="M16.5 15.5h.01"/></svg>
-  </button>
 </nav>
 
 <main>
   <header class="hero">
-    <h1>Launches</h1>
-    <button id="hero-launch-btn" type="button" class="primary">Launch a token</button>
+    <div>
+      <p class="brand">Moonshine</p>
+      <h1>Launches</h1>
+      <p class="tagline">Home brewed tokens on a bonding curve. <strong>Trade the shine.</strong></p>
+    </div>
+    <div class="hero-actions">
+      <button id="hero-launch-btn" type="button" class="primary">Launch a token</button>
+      <button id="connect-btn" type="button" class="secondary">Connect wallet</button>
+    </div>
   </header>
   <p id="wallet-status" class="wallet-status">Wallet not connected.</p>
   <a id="adena-install" href="https://chromewebstore.google.com/detail/adena/oefglhbffgfkcpboeackfgdagmlnihnh" target="_blank" rel="noopener" hidden>Get the Adena extension</a>
@@ -135,8 +141,10 @@
       <label>Amount to wrap, ugnot, min 1000
         <input id="wrap-amount" type="number" min="1000" step="1" inputmode="numeric" placeholder="1000000">
       </label>
+      <button id="wrap-max-btn" type="button" class="secondary">Max</button>
       <button type="submit" class="primary">Wrap</button>
       <button id="wrap-approve-btn" type="button" class="secondary">Approve factory</button>
+      <p class="max-line" data-max-gnot></p>
       <p class="hint">1 GNOT is 1000000 ugnot. Wrapping sends GNOT with the call, so Adena shows the send amount when you sign.</p>
     </form>
   </section>

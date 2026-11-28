@@ -39,6 +39,14 @@ How it works, read this first:
    fallback, and puts the hosted URL into the Image URL field. The
    file picker only takes png, jpg, webp, and gif, at most 10 MB.
    0x0.st is not used, it answers 503 with uploads disabled.
+9. MAX buttons fill a trade input with the full balance. Buy uses the
+   WUGNOT balance the wallet section already reads. Sell uses the
+   token balance, read through the grc20 registry: the realm keeps
+   balances in its own ledger and exposes no balance read, but every
+   token is registered under realm path plus symbol and the token
+   object itself answers BalanceOf. Wrap uses the GNOT balance from
+   the bank balances query. All three do nothing until a wallet is
+   connected.
 */
 
 var REALM_PATH = "gno.land/r/g1xqkskhu47t8u8kwmsmqym9epnrhcj9d202rzma/launcher";
@@ -68,6 +76,9 @@ var MARKET_COINS = [
 var PIN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 7 3 3v2H7v-2l3-3-1-7z"/><path d="M12 16v5"/></svg>';
 
 var accountAddress = "";
+var wugnotBalance = null;
+var gnotBalance = null;
+var sellBalances = {};
 var tokens = [];
 var viewMode = "list";
 var activeTab = "mcap";
@@ -276,6 +287,31 @@ async function gnoCurve(tokenId) {
   return { sold: sold, reserve: reserve, graduated: graduated };
 }
 
+// GNOT balance of the connected account, in ugnot. The bank balances
+// query answers with a quoted coin string like "42490857ugnot", one
+// entry per denom, comma separated. No ugnot entry means zero.
+async function gnoBankBalance() {
+  var text = await rpcQuery("bank/balances/" + accountAddress, "");
+  var raw = JSON.parse(text);
+  if (!raw) return 0;
+  var coins = String(raw).split(",");
+  for (var i = 0; i < coins.length; i += 1) {
+    var coin = coins[i].trim();
+    if (coin.slice(-5) === "ugnot") return parseInt(coin.slice(0, -5), 10);
+  }
+  return 0;
+}
+
+// Token balance of one account. The realm keeps balances in its own
+// ledger and exposes no balance read, but every token is registered
+// in the grc20 registry under realm path plus symbol, and the token
+// object itself answers BalanceOf. Verified live on SHINE.
+async function gnoTokenBalance(token, owner) {
+  var key = REALM_PATH + "." + token.symbol;
+  var expr = 'gno.land/r/nt/grc20reg/v0.MustGet(' + quoted(key) + ').BalanceOf(address(' + quoted(owner) + '))';
+  return gnoInt(expr);
+}
+
 // Every write goes through this one function: one /vm.m_call message
 // to Adena, which prompts the user to sign and broadcasts it.
 // Args go in as plain strings, no quotes. Quoting them makes the realm
@@ -329,10 +365,55 @@ async function refreshWallet() {
   try {
     var balance = await gnoInt(wugnotExpr("BalanceOf", [quoted(accountAddress)]));
     var allowance = await gnoInt(wugnotExpr("Allowance", [quoted(accountAddress), quoted(FACTORY_ADDRESS)]));
+    wugnotBalance = balance;
     $("wugnot-balance").textContent = "WUGNOT balance: " + fmtInt(balance) + ".";
     $("wugnot-allowance").textContent = "Approved for the factory: " + fmtInt(allowance) + " WUGNOT.";
+    updateMaxLabels();
   } catch (err) {
     $("wugnot-balance").textContent = "Could not read your WUGNOT balance: " + err.message;
+  }
+  try {
+    gnotBalance = await gnoBankBalance();
+    updateMaxLabels();
+  } catch (err) {
+    // Wrap max stays blank, wrapping by hand still works.
+  }
+}
+
+// Fill every MAX label on the page from the cached balances.
+// A label stays blank until its balance is known.
+function updateMaxLabels() {
+  var buyLabels = document.querySelectorAll("[data-max-wugnot]");
+  for (var i = 0; i < buyLabels.length; i += 1) {
+    buyLabels[i].textContent = wugnotBalance === null ? "" : "Max: " + fmtInt(wugnotBalance) + " WUGNOT";
+  }
+  var wrapLabels = document.querySelectorAll("[data-max-gnot]");
+  for (var j = 0; j < wrapLabels.length; j += 1) {
+    wrapLabels[j].textContent = gnotBalance === null ? "" : "Max: " + fmtInt(gnotBalance) + " ugnot";
+  }
+  var sellLabels = document.querySelectorAll("[data-max-sell]");
+  for (var k = 0; k < sellLabels.length; k += 1) {
+    var id = sellLabels[k].getAttribute("data-max-sell");
+    var bal = sellBalances[id];
+    if (bal === undefined) continue;
+    var token = null;
+    for (var m = 0; m < tokens.length; m += 1) {
+      if (tokens[m].id === id) token = tokens[m];
+    }
+    sellLabels[k].textContent = "Max: " + fmtTokens(bal) + (token ? " " + token.symbol : "");
+  }
+}
+
+// Read one token balance for the connected account and refresh its
+// MAX label. A failure leaves the label blank, selling by hand
+// still works.
+async function refreshSellMax(token) {
+  if (!accountAddress) return;
+  try {
+    sellBalances[token.id] = await gnoTokenBalance(token, accountAddress);
+    updateMaxLabels();
+  } catch (err) {
+    // Sell max stays blank for this token.
   }
 }
 
@@ -360,6 +441,7 @@ async function connectWallet() {
     }
     $("wallet-status").textContent = "Connected: " + accountAddress;
     $("connect-btn").classList.add("connected");
+    $("connect-btn").textContent = shortAddr(accountAddress);
     $("connect-btn").title = "Wallet connected";
     if (data.chainId && data.chainId !== CHAIN_ID) {
       setStatus("Connected as " + accountAddress + ", but Adena is on " + data.chainId + ". Switch Adena to Onyx (onyx-1) before you sign anything.");
@@ -367,6 +449,7 @@ async function connectWallet() {
       setStatus("Connected as " + accountAddress + ".");
     }
     refreshWallet();
+    for (var i = 0; i < tokens.length; i += 1) refreshSellMax(tokens[i]);
   } catch (err) {
     setStatus("Connected, but reading the account failed: " + err.message);
   }
@@ -379,18 +462,48 @@ function tradeRow(token) {
     '<p class="approve-note">Buys use WUGNOT. Approve the factory to spend your WUGNOT first, then buy.</p>' +
     '<div class="row">' +
     '<label>Buy amount, WUGNOT<input type="number" min="1" step="1" inputmode="numeric" placeholder="1000"></label>' +
+    '<button type="button" class="max-buy-btn secondary">Max</button>' +
     '<button type="button" class="approve-btn secondary">Approve WUGNOT</button>' +
     '<button type="button" class="buy-btn primary">Buy</button>' +
     '</div>' +
+    '<p class="max-line" data-max-wugnot></p>' +
     '<div class="row">' +
     '<label>Sell amount, whole tokens<input type="number" min="0.000001" step="any" inputmode="decimal" placeholder="100"></label>' +
+    '<button type="button" class="max-sell-btn secondary">Max</button>' +
     '<button type="button" class="sell-btn primary">Sell</button>' +
     '</div>' +
+    '<p class="max-line" data-max-sell="' + esc(token.id) + '"></p>' +
     (token.graduated
       ? ""
       : '<div class="row"><button type="button" class="graduate-btn secondary">Graduate</button></div>');
   var buyInput = wrap.querySelectorAll("input")[0];
   var sellInput = wrap.querySelectorAll("input")[1];
+
+  wrap.querySelector(".max-buy-btn").addEventListener("click", function () {
+    if (!accountAddress) {
+      setStatus("Connect your wallet first.");
+      return;
+    }
+    if (wugnotBalance === null) {
+      setStatus("Your WUGNOT balance is still loading. Try again in a moment.");
+      return;
+    }
+    buyInput.value = String(wugnotBalance);
+  });
+
+  wrap.querySelector(".max-sell-btn").addEventListener("click", function () {
+    if (!accountAddress) {
+      setStatus("Connect your wallet first.");
+      return;
+    }
+    var bal = sellBalances[token.id];
+    if (bal === undefined) {
+      setStatus("Your token balance is still loading. Try again in a moment.");
+      refreshSellMax(token);
+      return;
+    }
+    sellInput.value = fmtTokens(bal);
+  });
 
   wrap.querySelector(".approve-btn").addEventListener("click", function () {
     var amount = parseInt(buyInput.value, 10);
@@ -438,6 +551,8 @@ function tradeRow(token) {
       sendTx(REALM_PATH, "Graduate", [token.id], "", "Graduate");
     });
   }
+  updateMaxLabels();
+  refreshSellMax(token);
   return wrap;
 }
 
@@ -1040,6 +1155,18 @@ $("wrap-form").addEventListener("submit", function (event) {
   sendTx(WUGNOT_PATH, "Deposit", [], amount + "ugnot", "Wrap");
 });
 
+$("wrap-max-btn").addEventListener("click", function () {
+  if (!accountAddress) {
+    setStatus("Connect your wallet first.");
+    return;
+  }
+  if (gnotBalance === null) {
+    setStatus("Your GNOT balance is still loading. Try again in a moment.");
+    return;
+  }
+  $("wrap-amount").value = String(gnotBalance);
+});
+
 $("wrap-approve-btn").addEventListener("click", function () {
   var amount = parseInt($("wrap-amount").value, 10);
   if (!amount || amount <= 0) {
@@ -1057,3 +1184,4 @@ loadTokens();
 loadMarkets();
 setInterval(loadMarkets, REFRESH_MS);
 setInterval(refreshTokensLive, REFRESH_MS);
+setInterval(refreshWallet, REFRESH_MS);

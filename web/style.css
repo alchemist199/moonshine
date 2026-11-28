@@ -1,3 +1,11 @@
+/* Display face for headings, the wordmark, the tagline, and token
+   names. Bricolage Grotesque from Google Fonts, bold with a bit of
+   character. If the CDN fails, the stack falls back to a heavy
+   system sans, so the page never breaks. */
+:root {
+  --display: "Bricolage Grotesque", "Arial Black", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
 body {
   margin: 0;
   background: #fdf6cf;
@@ -14,6 +22,7 @@ main {
 }
 
 h1 {
+  font-family: var(--display);
   font-size: 38px;
   line-height: 1.1;
   letter-spacing: -1px;
@@ -22,6 +31,7 @@ h1 {
 }
 
 h2 {
+  font-family: var(--display);
   font-size: 20px;
   letter-spacing: -0.5px;
   font-weight: 800;
@@ -146,6 +156,40 @@ code {
   margin-bottom: 6px;
 }
 
+/* Wordmark above the heading, and the tagline under it. */
+.brand {
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #111;
+  margin: 0 0 2px;
+}
+
+.tagline {
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 700;
+  color: #111;
+  margin: 8px 0 0;
+}
+
+.tagline strong {
+  font-weight: 800;
+  background: #ffd400;
+  padding: 0 6px;
+  border-radius: 4px;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .wallet-status {
   font-size: 14px;
   color: #555;
@@ -183,6 +227,11 @@ button.secondary {
 
 button.secondary:hover {
   background: #e9e0b4;
+}
+
+/* Header connect button once a wallet is connected. */
+button.secondary.connected {
+  background: #ffd400;
 }
 
 button.outline {
@@ -359,6 +408,7 @@ section {
 }
 
 .trend-rank {
+  font-family: var(--display);
   font-size: 14px;
   font-weight: 700;
   margin-top: 8px;
@@ -519,6 +569,7 @@ section {
 }
 
 .tname {
+  font-family: var(--display);
   font-size: 16px;
   font-weight: 800;
   display: block;
@@ -808,6 +859,13 @@ section {
   font-size: 14px;
   color: #777;
   margin: 0 0 8px;
+}
+
+/* Small "Max: ..." line under a trade input. */
+.max-line {
+  font-size: 13px;
+  color: #777;
+  margin: 2px 0 6px;
 }
 
 /* Forms. */
