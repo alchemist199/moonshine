@@ -1,6 +1,6 @@
 # Moonshine
 
-Home brewed tokens on a bonding curve. Moonshine is a token launcher for
+Home brewed tokens on a bonding curve. Trade the shine. Moonshine is a token launcher for
 Gno.land: anyone can launch a memecoin in one transaction, people buy it
 while it is cheap on a bonding curve, and once the curve fills the token
 graduates toward a GnoSwap pool.
