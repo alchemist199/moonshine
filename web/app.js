@@ -19,6 +19,12 @@ How it works, read this first:
    in order: ID, Name, Symbol, Description, Image, Creator, then
    numbers. The numbers come from CurveState instead, because the
    JSON endpoint drops int64 values.
+5. The chart draws the bonding curve itself, from the realm math in
+   curve.gno. The curve is a constant product on the virtual
+   reserves, so the price at a sold amount is
+   virtualWugnot * virtualTokens * priceScale over the square of the
+   tokens left. There is no trade history feed, so the chart shows
+   the curve, not past trades.
 */
 
 var REALM_PATH = "gno.land/r/g1xqkskhu47t8u8kwmsmqym9epnrhcj9d202rzma/launcher";
@@ -28,6 +34,9 @@ var RPC_URL = "https://rpc.latest.testnets.gno.land:443";
 var FACTORY_ADDRESS = "g1xujmne88yktwl0uy5j4ur00jnlzzg3w3ax94x6";
 var GRADUATION_AT = 85000;
 var PRICE_SCALE = 1000000000;
+var VIRTUAL_WUGNOT = 30000000;
+var VIRTUAL_TOKENS = 800000000;
+var SOLD_AT_GRADUATION = VIRTUAL_TOKENS - (VIRTUAL_WUGNOT * VIRTUAL_TOKENS) / (VIRTUAL_WUGNOT + GRADUATION_AT);
 var TOKEN_DECIMALS = 6;
 var TOKEN_UNIT = 1000000;
 var WRAP_MIN = 1000;
@@ -368,6 +377,64 @@ function tradeRow(token) {
   return wrap;
 }
 
+// Price on the curve at a sold amount, same math as the realm.
+function priceAt(sold) {
+  var left = VIRTUAL_TOKENS - sold;
+  return (VIRTUAL_WUGNOT * VIRTUAL_TOKENS * PRICE_SCALE) / (left * left);
+}
+
+// One inline SVG of the bonding curve for a token: price against
+// tokens sold, from zero to a little past where the token is now.
+// A dashed line marks where graduation is reached, a dot marks
+// where the token sits today. Plain SVG, no library.
+function curveChart(token) {
+  var width = 560;
+  var height = 220;
+  var padLeft = 8;
+  var padRight = 8;
+  var padTop = 16;
+  var padBottom = 26;
+  var plotW = width - padLeft - padRight;
+  var plotH = height - padTop - padBottom;
+  var xMax = Math.max(token.sold * 1.15, SOLD_AT_GRADUATION * 1.6);
+  var yMin = priceAt(0) * 0.98;
+  var yMax = priceAt(xMax) * 1.03;
+  function px(sold) {
+    return padLeft + (sold / xMax) * plotW;
+  }
+  function py(price) {
+    return padTop + (1 - (price - yMin) / (yMax - yMin)) * plotH;
+  }
+  var line = "";
+  var area = "M " + px(0).toFixed(1) + "," + py(yMin).toFixed(1);
+  var steps = 80;
+  for (var i = 0; i <= steps; i += 1) {
+    var s = (xMax * i) / steps;
+    var x = px(s).toFixed(1);
+    var yy = py(priceAt(s)).toFixed(1);
+    line += x + "," + yy + " ";
+    area += " L " + x + "," + yy;
+  }
+  area += " L " + px(xMax).toFixed(1) + "," + py(yMin).toFixed(1) + " Z";
+  var gradX = px(SOLD_AT_GRADUATION).toFixed(1);
+  var nowX = px(token.sold).toFixed(1);
+  var nowY = py(priceAt(token.sold)).toFixed(1);
+  var svg =
+    '<svg viewBox="0 0 560 220" xmlns="http://www.w3.org/2000/svg">' +
+    '<path d="' + area + '" fill="#ffd400" fill-opacity="0.45" />' +
+    '<polyline points="' + line.trim() + '" fill="none" stroke="#111" stroke-width="2.5" />' +
+    '<line x1="' + gradX + '" y1="' + padTop + '" x2="' + gradX + '" y2="' + (padTop + plotH) + '" stroke="#111" stroke-width="1.5" stroke-dasharray="5 4" />' +
+    '<text x="' + (Number(gradX) + 5) + '" y="' + (padTop + 12) + '" font-size="11" fill="#111">graduation</text>' +
+    '<circle cx="' + nowX + '" cy="' + nowY + '" r="5.5" fill="#ffd400" stroke="#111" stroke-width="2" />' +
+    '<text x="' + (Number(nowX) + 9) + '" y="' + (Number(nowY) - 8) + '" font-size="11" fill="#111">now</text>' +
+    '<text x="' + padLeft + '" y="12" font-size="11" fill="#555">' + esc(fmtPrice(yMax)) + ' WUGNOT</text>' +
+    '<text x="' + padLeft + '" y="' + (height - 8) + '" font-size="11" fill="#555">0 sold</text>' +
+    '<text x="' + (width - padRight) + '" y="' + (height - 8) + '" font-size="11" fill="#555" text-anchor="end">' + esc(fmtTokens(xMax)) + ' sold</text>' +
+    "</svg>";
+  return '<div class="chart">' + svg +
+    '<p class="chart-note">Bonding curve, price against tokens sold. This is the curve itself, not past trades.</p></div>';
+}
+
 function tokenCard(token, price) {
   var card = document.createElement("article");
   card.className = "token";
@@ -376,19 +443,24 @@ function tokenCard(token, price) {
     ? '<span class="badge graduated">graduated</span>'
     : '<span class="badge">live</span>';
   var image = token.image
-    ? '<img src="' + esc(token.image) + '" alt="">'
-    : "";
+    ? '<img class="token-logo" src="' + esc(token.image) + '" alt="">'
+    : '<img class="token-logo" src="shine-logo.webp" alt="">';
   card.innerHTML =
-    "<h3>" + esc(token.symbol) + badge + "</h3>" +
-    "<p>" + esc(token.name) + " &middot; " + esc(token.id) + "</p>" +
-    image +
-    (token.description ? "<p>" + esc(token.description) + "</p>" : "") +
-    '<p class="meta"><span>Price: ' + esc(fmtPrice(price)) + ' WUGNOT</span>' +
-    "<span>Sold: " + esc(fmtTokens(token.sold)) + "</span>" +
-    "<span>Reserve: " + esc(fmtInt(token.reserve)) + " WUGNOT</span></p>" +
-    "<p class=\"meta\">Graduation: " + esc(fmtInt(token.reserve)) + " of " +
+    '<div class="token-top">' + image +
+    "<div><h3>" + esc(token.symbol) + badge + "</h3>" +
+    "<p class=\"token-id\">" + esc(token.id) + "</p></div></div>" +
+    "<p>" + esc(token.name) + "</p>" +
+    (token.description ? "<p class=\"token-desc\">" + esc(token.description) + "</p>" : "") +
+    '<div class="stats">' +
+    '<div class="stat"><span class="label">Price</span><span class="value">' + esc(fmtPrice(price)) + " WUGNOT</span></div>" +
+    '<div class="stat"><span class="label">Sold</span><span class="value">' + esc(fmtTokens(token.sold)) + "</span></div>" +
+    '<div class="stat"><span class="label">Reserve</span><span class="value">' + esc(fmtInt(token.reserve)) + " WUGNOT</span></div>" +
+    "</div>" +
+    '<div class="progress"><div class="progress-fill" style="width: ' + progress.toFixed(1) + '%"></div></div>' +
+    "<p class=\"progress-text\">Graduation: " + esc(fmtInt(token.reserve)) + " of " +
     esc(fmtInt(GRADUATION_AT)) + " WUGNOT (" + progress.toFixed(1) + "%)</p>" +
-    '<p class="meta">Creator: ' + esc(token.creator) + "</p>";
+    curveChart(token) +
+    '<p class="creator-line">Creator: ' + esc(token.creator) + "</p>";
   card.appendChild(tradeRow(token));
   return card;
 }

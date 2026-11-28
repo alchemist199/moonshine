@@ -5,7 +5,7 @@ Gno.land: anyone can launch a memecoin in one transaction, people buy it
 while it is cheap on a bonding curve, and once the curve fills the token
 graduates toward a GnoSwap pool.
 
-Live app: https://web-green-omega-40.vercel.app
+Live app: https://moonshineland.vercel.app
 
 ## How it works
 

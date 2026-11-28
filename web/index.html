@@ -9,17 +9,22 @@
 <body>
 <main>
   <header>
-    <h1>Moonshine</h1>
-    <p>Home brewed tokens on a bonding curve. Launch one, buy early, graduate to a pool.</p>
+    <div class="brand">
+      <img class="brand-logo" src="shine-logo.webp" alt="Moonshine logo">
+      <div class="brand-text">
+        <h1>Moonshine</h1>
+        <p>Home brewed tokens on a bonding curve. Launch one, buy early, graduate to a pool.</p>
+      </div>
+    </div>
     <div class="wallet">
       <button id="connect-btn" type="button">Connect wallet</button>
-      <span id="wallet-status">Wallet not connected.</span>
+      <span id="wallet-status" class="wallet-status">Wallet not connected.</span>
       <a id="adena-install" href="https://chromewebstore.google.com/detail/adena/oefglhbffgfkcpboeackfgdagmlnihnh" target="_blank" rel="noopener" hidden>Get the Adena extension</a>
     </div>
     <p id="page-status" class="status" role="status"></p>
   </header>
 
-  <section>
+  <section class="card">
     <h2>Wrap GNOT</h2>
     <p>Buys use WUGNOT, wrapped GNOT. Wrap some first, then approve the factory to spend it.</p>
     <p id="wugnot-balance">WUGNOT balance: connect your wallet to see it.</p>
@@ -34,7 +39,7 @@
     </form>
   </section>
 
-  <section>
+  <section class="card">
     <h2>Launch a token</h2>
     <form id="launch-form">
       <label>Name
@@ -57,10 +62,10 @@
   <section>
     <h2>Tokens</h2>
     <div class="token-head">
-      <button id="refresh-btn" type="button">Refresh</button>
+      <button id="refresh-btn" type="button" class="secondary">Refresh</button>
       <span id="token-count"></span>
     </div>
-    <div id="token-list">
+    <div id="token-list" class="token-grid">
       <p>Loading tokens.</p>
     </div>
   </section>
