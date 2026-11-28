@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moonshine, home brewed tokens on Gno.land</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Moonshine</h1>
+    <p>Home brewed tokens on a bonding curve. Launch one, buy early, graduate to a pool.</p>
+    <div class="wallet">
+      <button id="connect-btn" type="button">Connect wallet</button>
+      <span id="wallet-status">Wallet not connected.</span>
+      <a id="adena-install" href="https://chromewebstore.google.com/detail/adena/oefglhbffgfkcpboeackfgdagmlnihnh" target="_blank" rel="noopener" hidden>Get the Adena extension</a>
+    </div>
+    <p id="page-status" class="status" role="status"></p>
+  </header>
+
+  <section>
+    <h2>Launch a token</h2>
+    <form id="launch-form">
+      <label>Name
+        <input id="launch-name" type="text" maxlength="64" placeholder="Moon Juice" required>
+      </label>
+      <label>Symbol
+        <input id="launch-symbol" type="text" maxlength="12" placeholder="JUICE" required>
+      </label>
+      <label>Description
+        <textarea id="launch-description" rows="3" maxlength="280" placeholder="What is this token for?"></textarea>
+      </label>
+      <label>Image URL
+        <input id="launch-image" type="url" placeholder="https://example.com/token.png">
+      </label>
+      <button type="submit">Launch token</button>
+      <p class="hint">Launching calls Create on the realm. You pay gas in GNOT. Buying later needs WUGNOT, so approve the factory first.</p>
+    </form>
+  </section>
+
+  <section>
+    <h2>Tokens</h2>
+    <div class="token-head">
+      <button id="refresh-btn" type="button">Refresh</button>
+      <span id="token-count"></span>
+    </div>
+    <div id="token-list">
+      <p>Loading tokens.</p>
+    </div>
+  </section>
+
+  <footer>
+    <p>Testnet: Onyx (onyx-1). Realm: <code>gno.land/r/moonshine/launcher</code>.</p>
+    <p>Amounts are raw realm units. Price is WUGNOT per token. Sold is shown in whole tokens, 6 decimals.</p>
+    <p>Graduation happens at 85,000 WUGNOT collected. After that, buys and sells stop and the funds sit in escrow for a GnoSwap pool.</p>
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
