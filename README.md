@@ -36,7 +36,7 @@ as plain token calls, which is what makes it testable.
   `moonshine.gno` is the realm, `moonshine_test.gno` has the unit tests,
   `filetests/` has an end to end golden test that runs the real flow
   against the wugnot realm.
-- `web/` is a plain static frontend. Open `index.html`, connect Adena,
+- `webexample/` is a plain static frontend. Open `index.html`, connect Adena,
   launch and trade.
 - `design.md` is the design the code follows.
 
@@ -86,7 +86,7 @@ gnokey maketx addpkg -pkgpath "gno.land/r/g1xqkskhu47t8u8kwmsmqym9epnrhcj9d202rz
   -chainid onyx-1 -remote https://rpc.latest.testnets.gno.land:443 moonshine
 ```
 
-After deploy, set the realm path in `web/app.js` (one constant at the
+After deploy, set the realm path in `webexample/app.js` (one constant at the
 top) so the frontend points at your deployment.
 
 ## Graduation to GnoSwap, honest status
