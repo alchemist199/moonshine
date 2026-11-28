@@ -5,9 +5,6 @@ Gno.land: anyone can launch a memecoin in one transaction, people buy it
 while it is cheap on a bonding curve, and once the curve fills the token
 graduates toward a GnoSwap pool.
 
-Built for the Gnome Tavern Hackathon on DoraHacks. Submission deadline is
-18 December 2026.
-
 ## How it works
 
 One factory realm holds every token. Each launch creates a real GRC20
@@ -101,8 +98,3 @@ and whether a realm can call pool creation directly. The escrow holds
 everything a pool needs, so wiring that call in is a small step once
 those four facts are checked on chain. The launcher works end to end
 without it.
-
-## Submission draft
-
-See SUBMISSION.md for the short description and the checklist for the
-DoraHacks form.
