@@ -17,8 +17,8 @@ const (
 )
 
 var (
-	tokens      avl.Tree // token id -> *tokenState
-	symbols     avl.Tree // symbol -> token id
+	tokens      avl.Tree // token id maps to its token state
+	symbols     avl.Tree // symbol maps to its token id
 	nextTokenID seqid.ID
 )
 

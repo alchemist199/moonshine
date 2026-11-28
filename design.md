@@ -1,7 +1,7 @@
 # Moonshine, a bonding curve token launcher for Gno.land
 
-Working name: Moonshine. No "Gno" prefix, fits the tavern theme, and it says
-what the thing is for: home brewed tokens. Final name stays with the user.
+Moonshine. No "Gno" prefix, fits the tavern theme, and it says
+what the thing is for: home brewed tokens.
 
 ## What it is
 
