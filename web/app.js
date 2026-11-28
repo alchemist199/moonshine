@@ -35,6 +35,10 @@ How it works, read this first:
 7. Token numbers refresh in place every 60 seconds from the chain,
    so prices move live without wiping anything typed into a trade
    box. Market prices refresh on the same 60 second cycle.
+8. The launch form uploads a picked image to catbox, tmpfiles as
+   fallback, and puts the hosted URL into the Image URL field. The
+   file picker only takes png, jpg, webp, and gif, at most 10 MB.
+   0x0.st is not used, it answers 503 with uploads disabled.
 */
 
 var REALM_PATH = "gno.land/r/g1xqkskhu47t8u8kwmsmqym9epnrhcj9d202rzma/launcher";
@@ -928,6 +932,7 @@ $("view-grid-btn").addEventListener("click", function () {
 });
 
 var IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+var IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
 // Show a small preview of the picked file right away. The preview
 // is a local data URL, it is not sent anywhere.
@@ -972,8 +977,8 @@ async function uploadToTmpfiles(file) {
 // the one that worked. Either failure leaves the manual URL field
 // usable, and launching without an image still works.
 async function uploadImage(file) {
-  if (!file.type || file.type.indexOf("image/") !== 0) {
-    setStatus("That file is not an image. Pick an image file, or paste an image URL instead.");
+  if (!file.type || IMAGE_TYPES.indexOf(file.type) === -1) {
+    setStatus("That file is not a png, jpg, webp, or gif image. Pick one of those, or paste an image URL instead.");
     return;
   }
   if (file.size > IMAGE_MAX_BYTES) {

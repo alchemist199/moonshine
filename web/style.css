@@ -858,18 +858,25 @@ form button {
   color: #777;
 }
 
-/* Image upload in the launch form. */
+/* Image upload in the launch form. The upload button is the main
+   way to add a token image, so it uses the primary yellow. */
+.upload-title {
+  display: block;
+  font-weight: 700;
+  margin: 12px 0 6px;
+}
+
 .upload-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  margin: 4px 0 12px;
+  margin: 0 0 4px;
 }
 
 .upload-btn {
   display: inline-block;
-  background: #f3ecd0;
+  background: #ffd400;
   color: #111;
   border-radius: 10px;
   padding: 10px 16px;
@@ -880,7 +887,7 @@ form button {
 }
 
 .upload-btn:hover {
-  background: #e9e0b4;
+  background: #f2c600;
 }
 
 .image-preview {

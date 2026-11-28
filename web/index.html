@@ -108,14 +108,18 @@
       <label>Description
         <textarea id="launch-description" rows="3" maxlength="280" placeholder="What is this token for?"></textarea>
       </label>
-      <label>Image URL
-        <input id="launch-image" type="url" placeholder="https://example.com/token.png">
-      </label>
-      <div class="upload-row">
-        <label class="upload-btn" for="launch-image-file">Upload an image</label>
-        <input id="launch-image-file" type="file" accept="image/*" hidden>
-        <img id="launch-image-preview" class="image-preview" alt="" hidden>
-        <span id="launch-image-status" class="upload-note"></span>
+      <div class="upload-block">
+        <span class="upload-title">Token image</span>
+        <div class="upload-row">
+          <label class="upload-btn" for="launch-image-file">Upload an image</label>
+          <input id="launch-image-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <img id="launch-image-preview" class="image-preview" alt="" hidden>
+          <span id="launch-image-status" class="upload-note"></span>
+        </div>
+        <label>Image URL
+          <input id="launch-image" type="url" placeholder="https://example.com/token.png">
+        </label>
+        <p class="hint">Upload an image, or paste an image URL by hand. A finished upload fills the URL field for you.</p>
       </div>
       <button type="submit" class="primary">Launch token</button>
       <p class="hint">Launching calls Create on the realm. You pay gas in GNOT. Buying later needs WUGNOT, so approve the factory first.</p>
