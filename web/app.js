@@ -24,7 +24,17 @@ How it works, read this first:
    reserves, so the price at a sold amount is
    virtualWugnot * virtualTokens * priceScale over the square of the
    tokens left. There is no trade history feed, so the chart shows
-   the curve, not past trades.
+   the curve, not past trades. The small sparkline on each row is
+   the same curve sampled from zero to the current sold amount.
+6. Live market prices (BTC, ETH, SOL, GNOT) come from the free
+   CoinGecko API, fetched in the visitor browser, no key. If
+   CoinGecko cannot be reached, the strip says so and the rest of
+   the page keeps working. Nothing is invented: no 24h change,
+   volume, or age is shown for Moonshine tokens, because that data
+   does not exist.
+7. Token numbers refresh in place every 60 seconds from the chain,
+   so prices move live without wiping anything typed into a trade
+   box. Market prices refresh on the same 60 second cycle.
 */
 
 var REALM_PATH = "gno.land/r/g1xqkskhu47t8u8kwmsmqym9epnrhcj9d202rzma/launcher";
@@ -40,8 +50,26 @@ var SOLD_AT_GRADUATION = VIRTUAL_TOKENS - (VIRTUAL_WUGNOT * VIRTUAL_TOKENS) / (V
 var TOKEN_DECIMALS = 6;
 var TOKEN_UNIT = 1000000;
 var WRAP_MIN = 1000;
+var LIST_LIMIT = 10;
+var REFRESH_MS = 60000;
+
+var COINGECKO = "https://api.coingecko.com/api/v3";
+var MARKET_COINS = [
+  { id: "bitcoin", symbol: "BTC", name: "Bitcoin" },
+  { id: "ethereum", symbol: "ETH", name: "Ethereum" },
+  { id: "solana", symbol: "SOL", name: "Solana" },
+  { id: "gno-land", symbol: "GNOT", name: "Gno.land" }
+];
+
+var PIN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 7 3 3v2H7v-2l3-3-1-7z"/><path d="M12 16v5"/></svg>';
 
 var accountAddress = "";
+var tokens = [];
+var viewMode = "list";
+var activeTab = "mcap";
+var pinned = {};
+var expandedId = null;
+var showAll = false;
 
 function $(id) {
   return document.getElementById(id);
@@ -74,6 +102,37 @@ function fmtPrice(raw) {
 
 function fmtTokens(raw) {
   return trimZeros((Number(raw) / TOKEN_UNIT).toFixed(TOKEN_DECIMALS));
+}
+
+function fmtUsd(n) {
+  if (n >= 1000) return "$" + Math.round(n).toLocaleString("en-US");
+  if (n >= 1) return "$" + n.toFixed(2);
+  return "$" + n.toFixed(4);
+}
+
+function fmtPct(n) {
+  return (n >= 0 ? "+" : "") + n.toFixed(2) + "%";
+}
+
+function shortAddr(addr) {
+  if (!addr || addr.length <= 12) return addr || "";
+  return addr.slice(0, 6) + "..." + addr.slice(-4);
+}
+
+// Market cap in WUGNOT: price per whole token times whole tokens sold.
+function marketCap(token, price) {
+  return (price * token.sold) / PRICE_SCALE;
+}
+
+function fmtMcap(token, price) {
+  var cap = marketCap(token, price);
+  if (cap >= 1000000) return (cap / 1000000).toFixed(2) + "M WUGNOT";
+  if (cap >= 1000) return (cap / 1000).toFixed(1) + "K WUGNOT";
+  return fmtInt(Math.round(cap)) + " WUGNOT";
+}
+
+function progressOf(token) {
+  return Math.min(100, (token.reserve / GRADUATION_AT) * 100);
 }
 
 function toHex(text) {
@@ -296,7 +355,8 @@ async function connectWallet() {
       return;
     }
     $("wallet-status").textContent = "Connected: " + accountAddress;
-    $("connect-btn").textContent = "Wallet connected";
+    $("connect-btn").classList.add("connected");
+    $("connect-btn").title = "Wallet connected";
     if (data.chainId && data.chainId !== CHAIN_ID) {
       setStatus("Connected as " + accountAddress + ", but Adena is on " + data.chainId + ". Switch Adena to Onyx (onyx-1) before you sign anything.");
     } else {
@@ -316,11 +376,11 @@ function tradeRow(token) {
     '<div class="row">' +
     '<label>Buy amount, WUGNOT<input type="number" min="1" step="1" inputmode="numeric" placeholder="1000"></label>' +
     '<button type="button" class="approve-btn secondary">Approve WUGNOT</button>' +
-    '<button type="button" class="buy-btn">Buy</button>' +
+    '<button type="button" class="buy-btn primary">Buy</button>' +
     '</div>' +
     '<div class="row">' +
     '<label>Sell amount, whole tokens<input type="number" min="0.000001" step="any" inputmode="decimal" placeholder="100"></label>' +
-    '<button type="button" class="sell-btn">Sell</button>' +
+    '<button type="button" class="sell-btn primary">Sell</button>' +
     '</div>' +
     (token.graduated
       ? ""
@@ -383,6 +443,37 @@ function priceAt(sold) {
   return (VIRTUAL_WUGNOT * VIRTUAL_TOKENS * PRICE_SCALE) / (left * left);
 }
 
+// One small sparkline svg from a list of numbers. A thin line over a
+// pale wash, no axes, no dots.
+function sparkSvg(values, width, height, stroke, wash) {
+  if (!values || values.length < 2) return "";
+  var min = Math.min.apply(null, values);
+  var max = Math.max.apply(null, values);
+  if (max === min) max = min + 1;
+  var points = [];
+  for (var i = 0; i < values.length; i += 1) {
+    var x = (i / (values.length - 1)) * width;
+    var y = height - 2 - ((values[i] - min) / (max - min)) * (height - 4);
+    points.push(x.toFixed(1) + "," + y.toFixed(1));
+  }
+  var area = "M 0," + height + " L " + points.join(" L ") + " L " + width + "," + height + " Z";
+  return '<svg viewBox="0 0 ' + width + ' ' + height + '" xmlns="http://www.w3.org/2000/svg">' +
+    '<path d="' + area + '" fill="' + wash + '" />' +
+    '<polyline points="' + points.join(" ") + '" fill="none" stroke="' + stroke + '" stroke-width="1.8" /></svg>';
+}
+
+// Sparkline for a token: its own bonding curve sampled from zero to
+// where it sits now. The curve only rises, so the line is black on
+// a pale yellow wash.
+function curveSpark(token) {
+  var values = [];
+  var steps = 40;
+  for (var i = 0; i <= steps; i += 1) {
+    values.push(priceAt((token.sold * i) / steps));
+  }
+  return sparkSvg(values, 120, 36, "#111", "rgba(255, 212, 0, 0.25)");
+}
+
 // One inline SVG of the bonding curve for a token: price against
 // tokens sold, from zero to a little past where the token is now.
 // A dashed line marks where graduation is reached, a dot marks
@@ -435,77 +526,406 @@ function curveChart(token) {
     '<p class="chart-note">Bonding curve, price against tokens sold. This is the curve itself, not past trades.</p></div>';
 }
 
-function tokenCard(token, price) {
-  var card = document.createElement("article");
-  card.className = "token";
-  var progress = Math.min(100, (token.reserve / GRADUATION_AT) * 100);
-  var badge = token.graduated
-    ? '<span class="badge graduated">graduated</span>'
-    : '<span class="badge">live</span>';
-  var image = token.image
-    ? '<img class="token-logo" src="' + esc(token.image) + '" alt="">'
-    : '<img class="token-logo" src="shine-logo.webp" alt="">';
-  card.innerHTML =
-    '<div class="token-top">' + image +
-    "<div><h3>" + esc(token.symbol) + badge + "</h3>" +
-    "<p class=\"token-id\">" + esc(token.id) + "</p></div></div>" +
-    "<p>" + esc(token.name) + "</p>" +
-    (token.description ? "<p class=\"token-desc\">" + esc(token.description) + "</p>" : "") +
+// Live market prices from CoinGecko. One call for prices and 24h
+// change, one market chart call per coin for its 24h sparkline.
+// Any single failure only drops that piece, never the page.
+async function loadMarkets() {
+  var strip = $("market-strip");
+  try {
+    var res = await fetch(COINGECKO + "/coins/markets?ids=bitcoin,ethereum,solana,gno-land&vs_currency=usd&sparkline=false");
+    if (!res.ok) throw new Error("CoinGecko answered " + res.status);
+    var coins = await res.json();
+    var byId = {};
+    for (var i = 0; i < coins.length; i += 1) byId[coins[i].id] = coins[i];
+    var charts = await Promise.allSettled(MARKET_COINS.map(function (c) {
+      return fetch(COINGECKO + "/coins/" + c.id + "/market_chart?vs_currency=usd&days=1").then(function (r) {
+        if (!r.ok) throw new Error("chart failed");
+        return r.json();
+      });
+    }));
+    var html = "";
+    for (var j = 0; j < MARKET_COINS.length; j += 1) {
+      var coin = MARKET_COINS[j];
+      var data = byId[coin.id];
+      if (!data) continue;
+      var change = data.price_change_percentage_24h;
+      var spark = "";
+      var chart = charts[j];
+      if (chart.status === "fulfilled" && chart.value.prices) {
+        var vals = chart.value.prices.map(function (p) { return p[1]; });
+        var step = Math.max(1, Math.floor(vals.length / 48));
+        var sampled = [];
+        for (var k = 0; k < vals.length; k += step) sampled.push(vals[k]);
+        var color = change >= 0 ? "#00994d" : "#e5484d";
+        spark = sparkSvg(sampled, 220, 44, color, "rgba(0, 0, 0, 0)");
+      }
+      html += '<div class="market-card">' +
+        '<div class="market-top"><span class="market-name">' + esc(coin.name) + '</span><span class="market-sym">' + esc(coin.symbol) + '</span></div>' +
+        '<div class="market-price">' + esc(fmtUsd(data.current_price)) + '</div>' +
+        '<div class="market-pct ' + (change >= 0 ? "up" : "down") + '">' + esc(fmtPct(change)) + ' (24h)</div>' +
+        '<div class="market-spark">' + spark + '</div></div>';
+    }
+    if (!html) throw new Error("no coins returned");
+    strip.innerHTML = html;
+    var now = new Date();
+    $("market-updated").textContent = "Updated " +
+      now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + ".";
+  } catch (err) {
+    strip.innerHTML = '<p class="muted">Live prices unavailable right now. The token list below still works.</p>';
+  }
+}
+
+function badgeHtml(token) {
+  return token.graduated
+    ? '<span class="badge graduated" data-field="badge">graduated</span>'
+    : '<span class="badge" data-field="badge">live</span>';
+}
+
+function tokenImage(token) {
+  return token.image ? token.image : "shine-logo.webp";
+}
+
+// The expanded detail under a row or card: stats, graduation
+// progress, the full bonding curve chart, then the trade box.
+function detailEl(token) {
+  var detail = document.createElement("div");
+  detail.className = "tdetail";
+  var progress = progressOf(token);
+  detail.innerHTML =
     '<div class="stats">' +
-    '<div class="stat"><span class="label">Price</span><span class="value">' + esc(fmtPrice(price)) + " WUGNOT</span></div>" +
-    '<div class="stat"><span class="label">Sold</span><span class="value">' + esc(fmtTokens(token.sold)) + "</span></div>" +
-    '<div class="stat"><span class="label">Reserve</span><span class="value">' + esc(fmtInt(token.reserve)) + " WUGNOT</span></div>" +
-    "</div>" +
-    '<div class="progress"><div class="progress-fill" style="width: ' + progress.toFixed(1) + '%"></div></div>' +
-    "<p class=\"progress-text\">Graduation: " + esc(fmtInt(token.reserve)) + " of " +
-    esc(fmtInt(GRADUATION_AT)) + " WUGNOT (" + progress.toFixed(1) + "%)</p>" +
-    curveChart(token) +
-    '<p class="creator-line">Creator: ' + esc(token.creator) + "</p>";
-  card.appendChild(tradeRow(token));
+    '<div class="stat"><span class="label">Price</span><span class="value" data-field="price">' + esc(fmtPrice(token.price)) + ' WUGNOT</span></div>' +
+    '<div class="stat"><span class="label">Sold</span><span class="value" data-field="sold">' + esc(fmtTokens(token.sold)) + '</span></div>' +
+    '<div class="stat"><span class="label">Reserve</span><span class="value" data-field="reserve">' + esc(fmtInt(token.reserve)) + ' WUGNOT</span></div>' +
+    '</div>' +
+    '<div class="progress"><div class="progress-fill" data-field="progress-fill" style="width: ' + progress.toFixed(1) + '%"></div></div>' +
+    '<p class="progress-text" data-field="progress-text">Graduation: ' + esc(fmtInt(token.reserve)) + ' of ' +
+    esc(fmtInt(GRADUATION_AT)) + ' WUGNOT (' + progress.toFixed(1) + '%)</p>' +
+    '<div data-field="curve">' + curveChart(token) + '</div>' +
+    (token.description ? '<p class="token-desc">' + esc(token.description) + '</p>' : "") +
+    '<p class="creator-line">Creator: ' + esc(token.creator) + '</p>';
+  detail.appendChild(tradeRow(token));
+  return detail;
+}
+
+function closeAllDetails() {
+  var details = document.querySelectorAll(".tdetail");
+  for (var i = 0; i < details.length; i += 1) details[i].hidden = true;
+}
+
+function tokenRowEl(token) {
+  var row = document.createElement("div");
+  row.className = "trow";
+  row.setAttribute("data-token", token.id);
+  row.innerHTML =
+    '<button type="button" class="trow-main">' +
+    '<img class="timg" src="' + esc(tokenImage(token)) + '" alt="">' +
+    '<span><span class="tname">' + esc(token.name) + '<span class="ticker">' + esc(token.symbol) + '</span></span>' +
+    '<span class="tsub">' + esc(shortAddr(token.creator)) + ' ' + badgeHtml(token) + '</span></span>' +
+    '</button>' +
+    '<span class="tcol pair">WUGNOT</span>' +
+    '<span class="tcol graph" data-field="spark">' + curveSpark(token) + '</span>' +
+    '<span class="mcap" data-field="mcap">' + esc(fmtMcap(token, token.price)) + '</span>' +
+    '<button type="button" class="pin-btn' + (pinned[token.id] ? " pinned" : "") + '" title="Pin to top">' + PIN_SVG + '</button>';
+  var detail = detailEl(token);
+  detail.hidden = expandedId !== token.id;
+  row.appendChild(detail);
+  row.querySelector(".trow-main").addEventListener("click", function () {
+    var open = detail.hidden;
+    closeAllDetails();
+    if (open) {
+      detail.hidden = false;
+      expandedId = token.id;
+    } else {
+      expandedId = null;
+    }
+  });
+  row.querySelector(".pin-btn").addEventListener("click", function () {
+    if (pinned[token.id]) delete pinned[token.id];
+    else pinned[token.id] = true;
+    renderTokens();
+  });
+  return row;
+}
+
+function gridCard(token) {
+  var card = document.createElement("article");
+  card.className = "gcard";
+  card.setAttribute("data-token", token.id);
+  card.innerHTML =
+    '<div class="gcard-top">' +
+    '<img class="timg" src="' + esc(tokenImage(token)) + '" alt="">' +
+    '<div><div class="tname">' + esc(token.name) + '<span class="ticker">' + esc(token.symbol) + '</span></div>' +
+    '<div class="tsub">' + esc(shortAddr(token.creator)) + ' ' + badgeHtml(token) + '</div></div>' +
+    '<button type="button" class="pin-btn' + (pinned[token.id] ? " pinned" : "") + '" title="Pin to top">' + PIN_SVG + '</button></div>' +
+    '<div class="gpair">Pair: WUGNOT</div>' +
+    '<div class="gspark" data-field="spark">' + curveSpark(token) + '</div>' +
+    '<div class="gmcap"><span class="label">Market cap</span><span class="value" data-field="mcap">' + esc(fmtMcap(token, token.price)) + '</span></div>' +
+    '<div class="gstatus" data-field="status">' + (token.graduated ? "Graduated" : "Live") + '</div>';
+  var detail = detailEl(token);
+  detail.hidden = expandedId !== token.id;
+  card.appendChild(detail);
+  card.querySelector(".gcard-top").addEventListener("click", function () {
+    var open = detail.hidden;
+    closeAllDetails();
+    if (open) {
+      detail.hidden = false;
+      expandedId = token.id;
+    } else {
+      expandedId = null;
+    }
+  });
+  card.querySelector(".pin-btn").addEventListener("click", function (event) {
+    event.stopPropagation();
+    if (pinned[token.id]) delete pinned[token.id];
+    else pinned[token.id] = true;
+    renderTokens();
+  });
   return card;
+}
+
+// Tabs are real local sorts and filters over the loaded tokens.
+// Market cap and volume sort by real numbers, New reverses creation
+// order, Active and Live keep ungraduated tokens only, Near
+// graduation sorts by graduation progress. Pinned tokens stay first.
+function visibleTokens() {
+  var list = tokens.slice();
+  if (activeTab === "active" || activeTab === "live") {
+    list = list.filter(function (t) { return !t.graduated; });
+  }
+  if (activeTab === "mcap" || activeTab === "live") {
+    list.sort(function (a, b) { return marketCap(b, b.price) - marketCap(a, a.price); });
+  } else if (activeTab === "volume" || activeTab === "active") {
+    list.sort(function (a, b) { return b.reserve - a.reserve; });
+  } else if (activeTab === "new") {
+    list.reverse();
+  } else if (activeTab === "near") {
+    list.sort(function (a, b) { return progressOf(b) - progressOf(a); });
+  }
+  list.sort(function (a, b) { return (pinned[b.id] ? 1 : 0) - (pinned[a.id] ? 1 : 0); });
+  return list;
+}
+
+function renderTrending() {
+  var track = $("trending-track");
+  var top = tokens.slice().sort(function (a, b) {
+    return marketCap(b, b.price) - marketCap(a, a.price);
+  }).slice(0, 6);
+  if (top.length === 0) {
+    track.innerHTML = '<p class="muted">No tokens yet. Launch the first one.</p>';
+    return;
+  }
+  track.innerHTML = "";
+  for (var i = 0; i < top.length; i += 1) {
+    (function (token, rank) {
+      var card = document.createElement("button");
+      card.type = "button";
+      card.className = "trend-card";
+      card.setAttribute("data-token", token.id);
+      card.innerHTML =
+        '<img class="trend-art" src="' + esc(tokenImage(token)) + '" alt="">' +
+        '<div class="trend-rank"><span class="rank">#' + rank + '</span>' + esc(token.name) + '</div>' +
+        '<div class="trend-mcap"><span>Market cap</span><span data-field="mcap">' + esc(fmtMcap(token, token.price)) + '</span></div>';
+      card.addEventListener("click", function () {
+        showToken(token.id);
+      });
+      track.appendChild(card);
+    })(top[i], i + 1);
+  }
+}
+
+function renderTokens() {
+  renderTrending();
+  var list = $("token-list");
+  var shown = visibleTokens();
+  $("token-count").textContent = shown.length + (shown.length === 1 ? " token" : " tokens");
+  if (shown.length === 0) {
+    list.innerHTML = '<p class="muted">No tokens match this filter.</p>';
+    $("show-more-btn").hidden = true;
+    return;
+  }
+  var slice = showAll ? shown : shown.slice(0, LIST_LIMIT);
+  list.innerHTML = "";
+  list.className = viewMode === "grid" ? "token-grid" : "token-list";
+  $("list-head").style.display = viewMode === "grid" ? "none" : "";
+  for (var i = 0; i < slice.length; i += 1) {
+    list.appendChild(viewMode === "grid" ? gridCard(slice[i]) : tokenRowEl(slice[i]));
+  }
+  $("show-more-btn").hidden = showAll || shown.length <= LIST_LIMIT;
+}
+
+// Jump from a trending card to the token row and open its detail.
+// The Market cap tab always shows every token, so switch to it first.
+function showToken(id) {
+  activeTab = "mcap";
+  var tabBtns = document.querySelectorAll(".tab");
+  for (var i = 0; i < tabBtns.length; i += 1) {
+    tabBtns[i].classList.toggle("active", tabBtns[i].getAttribute("data-tab") === "mcap");
+  }
+  expandedId = id;
+  renderTokens();
+  var roots = document.querySelectorAll('[data-token]');
+  for (var j = 0; j < roots.length; j += 1) {
+    if (roots[j].getAttribute("data-token") === id && roots[j].classList.contains("trow")) {
+      roots[j].scrollIntoView({ block: "nearest" });
+    }
+  }
+}
+
+function setField(root, field, text) {
+  var el = root.querySelector('[data-field="' + field + '"]');
+  if (el) el.textContent = text;
+}
+
+// Update every number in place from fresh chain data, without
+// rebuilding the list, so anything typed into a trade box stays put.
+function updateTokenNumbers() {
+  var roots = document.querySelectorAll("[data-token]");
+  for (var i = 0; i < tokens.length; i += 1) {
+    var token = tokens[i];
+    for (var j = 0; j < roots.length; j += 1) {
+      if (roots[j].getAttribute("data-token") !== token.id) continue;
+      var root = roots[j];
+      setField(root, "mcap", fmtMcap(token, token.price));
+      setField(root, "price", fmtPrice(token.price) + " WUGNOT");
+      setField(root, "sold", fmtTokens(token.sold));
+      setField(root, "reserve", fmtInt(token.reserve) + " WUGNOT");
+      setField(root, "progress-text", "Graduation: " + fmtInt(token.reserve) + " of " +
+        fmtInt(GRADUATION_AT) + " WUGNOT (" + progressOf(token).toFixed(1) + "%)");
+      setField(root, "status", token.graduated ? "Graduated" : "Live");
+      var fill = root.querySelector('[data-field="progress-fill"]');
+      if (fill) fill.style.width = progressOf(token).toFixed(1) + "%";
+      var badge = root.querySelector('[data-field="badge"]');
+      if (badge) {
+        badge.textContent = token.graduated ? "graduated" : "live";
+        badge.classList.toggle("graduated", token.graduated);
+      }
+      var spark = root.querySelector('[data-field="spark"]');
+      if (spark) spark.innerHTML = curveSpark(token);
+      var curve = root.querySelector('[data-field="curve"]');
+      if (curve) curve.innerHTML = curveChart(token);
+    }
+  }
+}
+
+async function fetchTokens() {
+  var ids = await gnoJson(realmExpr("ListTokens", []));
+  var out = [];
+  if (!ids) return out;
+  for (var i = 0; i < ids.length; i += 1) {
+    var id = ids[i];
+    var fields = await gnoJson(realmExpr("GetToken", [quoted(id)]));
+    var curve = await gnoCurve(id);
+    var price = await gnoInt(realmExpr("Price", [quoted(id)]));
+    out.push({
+      id: fields[0],
+      name: fields[1],
+      symbol: fields[2],
+      description: fields[3],
+      image: fields[4],
+      creator: fields[5],
+      sold: curve.sold,
+      reserve: curve.reserve,
+      graduated: curve.graduated,
+      price: price
+    });
+  }
+  return out;
 }
 
 async function loadTokens() {
   var list = $("token-list");
-  var count = $("token-count");
-  list.innerHTML = "<p>Loading tokens.</p>";
-  count.textContent = "";
+  list.innerHTML = '<p class="muted">Loading tokens.</p>';
+  $("token-count").textContent = "";
   setStatus("");
   try {
-    var ids = await gnoJson(realmExpr("ListTokens", []));
-    if (!ids || ids.length === 0) {
-      list.innerHTML = "<p>No tokens yet. Launch the first one.</p>";
-      count.textContent = "0 tokens";
+    tokens = await fetchTokens();
+    if (tokens.length === 0) {
+      list.innerHTML = '<p class="muted">No tokens yet. Launch the first one.</p>';
+      $("token-count").textContent = "0 tokens";
+      renderTrending();
       return;
     }
-    list.innerHTML = "";
-    count.textContent = ids.length + (ids.length === 1 ? " token" : " tokens");
-    for (var i = 0; i < ids.length; i += 1) {
-      var id = ids[i];
-      var fields = await gnoJson(realmExpr("GetToken", [quoted(id)]));
-      var curve = await gnoCurve(id);
-      var price = await gnoInt(realmExpr("Price", [quoted(id)]));
-      var token = {
-        id: fields[0],
-        name: fields[1],
-        symbol: fields[2],
-        description: fields[3],
-        image: fields[4],
-        creator: fields[5],
-        sold: curve.sold,
-        reserve: curve.reserve,
-        graduated: curve.graduated
-      };
-      list.appendChild(tokenCard(token, price));
-    }
+    renderTokens();
   } catch (err) {
-    list.innerHTML = "<p>Could not load tokens. Check the RPC and try Refresh.</p>";
+    list.innerHTML = '<p class="muted">Could not load tokens. Check the RPC and try Refresh.</p>';
     setStatus("Load failed: " + err.message);
+  }
+}
+
+// The 60 second live refresh. If the token set is unchanged, numbers
+// update in place. If a token appeared or vanished, rebuild the list.
+async function refreshTokensLive() {
+  try {
+    var fresh = await fetchTokens();
+    var same = fresh.length === tokens.length;
+    if (same) {
+      for (var i = 0; i < fresh.length; i += 1) {
+        if (fresh[i].id !== tokens[i].id) same = false;
+      }
+    }
+    tokens = fresh;
+    if (same) updateTokenNumbers();
+    else renderTokens();
+  } catch (err) {
+    // Keep the last good numbers, try again next minute.
   }
 }
 
 $("connect-btn").addEventListener("click", connectWallet);
 $("refresh-btn").addEventListener("click", loadTokens);
+
+$("hero-launch-btn").addEventListener("click", function () {
+  $("launch-section").scrollIntoView({ behavior: "smooth" });
+});
+$("side-create").addEventListener("click", function () {
+  $("launch-section").scrollIntoView({ behavior: "smooth" });
+});
+$("side-home").addEventListener("click", function () {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+$("side-launches").addEventListener("click", function () {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+$("trending-prev").addEventListener("click", function () {
+  $("trending-track").scrollBy({ left: -440, behavior: "smooth" });
+});
+$("trending-next").addEventListener("click", function () {
+  $("trending-track").scrollBy({ left: 440, behavior: "smooth" });
+});
+$("show-more-btn").addEventListener("click", function () {
+  showAll = true;
+  renderTokens();
+});
+
+var tabBtns = document.querySelectorAll(".tab");
+for (var ti = 0; ti < tabBtns.length; ti += 1) {
+  tabBtns[ti].addEventListener("click", function () {
+    activeTab = this.getAttribute("data-tab");
+    for (var k = 0; k < tabBtns.length; k += 1) {
+      tabBtns[k].classList.toggle("active", tabBtns[k] === this);
+    }
+    renderTokens();
+  });
+}
+
+$("pair-select").addEventListener("change", function () {
+  // Every token pairs with WUGNOT, so the choice cannot hide a token.
+  // The control stays for when more pairs exist.
+  renderTokens();
+});
+
+$("view-list-btn").addEventListener("click", function () {
+  viewMode = "list";
+  $("view-list-btn").classList.add("active");
+  $("view-grid-btn").classList.remove("active");
+  renderTokens();
+});
+$("view-grid-btn").addEventListener("click", function () {
+  viewMode = "grid";
+  $("view-grid-btn").classList.add("active");
+  $("view-list-btn").classList.remove("active");
+  renderTokens();
+});
 
 $("launch-form").addEventListener("submit", function (event) {
   event.preventDefault();
@@ -546,3 +966,6 @@ if (!window.adena) {
 }
 
 loadTokens();
+loadMarkets();
+setInterval(loadMarkets, REFRESH_MS);
+setInterval(refreshTokensLive, REFRESH_MS);
